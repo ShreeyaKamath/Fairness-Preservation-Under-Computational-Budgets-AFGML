@@ -50,7 +50,7 @@ Real data: UCI `bank-additional-full.csv` (41,188 rows, 21 columns). Decision ti
 ```bash
 git clone <your-repo-url>
 cd <repo-folder>
-python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\\Scripts\\activate
 pip install -r requirements.txt
 pytest -q                                             # 93 tests
 ```
@@ -85,7 +85,7 @@ report/ slides/ demo/
 
 - Seeds are fixed (0–4). Budgets are operation counts and are deterministic; wall-clock latency is measured separately and is hardware dependent.
 - `results/smoke/` contains a synthetic fixture used only to show file formats. It is **not evidence**.
-- Dataset SHA-256: <paste from data/README.md>
+- Dataset SHA-256: 2026-11-07 / `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` (41,188 rows x 21 columns, 4,640 yes; matches the published UCI counts; recorded in `results/logs/data_provenance.json`). License: CC BY 4.0 (UCI page).
 
 ## AI-assistance disclosure
 
