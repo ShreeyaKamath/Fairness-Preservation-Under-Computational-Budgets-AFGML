@@ -1,63 +1,79 @@
 # Fairness Preservation under Computational Budgets in Probabilistic Decision Systems
 
-When a decision system caps the compute it spends per query, queries that need more computation fall back to cheaper approximations. If those queries are concentrated in certain groups, the cap can[...]
+This project studies a practical failure mode in probabilistic decision systems: when an inference request exceeds a fixed compute budget, the system must use a cheaper fallback. If expensive requests occur more often for some groups, the budget can change who receives which predictions—and may affect fairness as well as predictive utility.
 
-## Key results
+We evaluate this mechanism in a Bayesian-network decision pipeline for the UCI Bank Marketing dataset. The primary decision point is immediately before a marketing call. `duration` and other post-contact information are excluded. The study is an offline methodological evaluation, not a causal analysis or a recommendation for real-world customer targeting.
 
-Real data: UCI `bank-additional-full.csv` (41,188 rows, 21 columns). Decision time is before the call, so `duration` and all post-contact fields are excluded. Test set n = 8,238. Primary budget = 1[...]
+## Main result
 
-| Method (natural, real evidence) | AP | ΔEOpp |
-|---|---|---|
+The table reports the natural workload with real missingness/evidence patterns at the primary budget (the 75th percentile of exact inference operations on validation data: 11 operations). Average precision (AP) measures ranking quality; ΔEOpp is the range of true-positive rates across supported age-band × marital-status groups. Lower ΔEOpp indicates a smaller observed group gap, but does not by itself establish fairness.
+
+| Method | AP | ΔEOpp |
+|---|---:|---:|
 | Exact inference (reference) | 0.421 | 0.465 |
 | Global fallback | 0.350 | 0.303 |
 | Utility-only selection | 0.354 | 0.717 |
 | Threshold adjustment after budgeting | 0.350 | 0.317 |
 | **Proposed fairness-aware selection** | **0.421** | **0.423** |
 
-**What this shows**
-- **The mechanism is real.** With real missing data only, the fallback-rate gap between groups is 0.222. Customers aged ≥ 60 fall back most (29–34% vs 12–18%), mainly because of more `unknow[...]
-- **Pre-declared tests (natural workload, Holm-corrected, 1,000 block-bootstrap replicates).**
-  - The proposed rule beats utility-only selection: −0.294 [−0.370, −0.210], p = 0.006.
-  - The global fallback has a lower ΔEOpp (+0.120 [+0.015, +0.226], p = 0.036) only because it loses accuracy (AP 0.350 vs 0.421, outside the 0.01 tolerance).
-  - Comparison with threshold adjustment is inconclusive (+0.106 [−0.006, +0.251]).
-  - **The mitigation claim is therefore mixed, not confirmed.**
-- **Exploratory finding (synthetic group-dependent masking, 5 seeds).** The proposed rule picked a fallback that uses age in 3 of 5 seeds, and it failed on test (ΔEOpp 0.684, AP 0.389). The same [...]
+**Interpretation:** results do not confirm a general fairness-mitigation claim. The proposed method improves ΔEOpp relative to utility-only selection while retaining AP close to exact inference. The global fallback and post-budget threshold adjustment show smaller ΔEOpp in this comparison, but their AP is about 0.071 lower than exact inference—outside the predeclared 0.01 AP-loss tolerance. The paired, moving-block bootstrap comparison of the proposed method with threshold adjustment is inconclusive. The full estimates and intervals are in [`results/metrics/bootstrap.csv`](results/metrics/bootstrap.csv); the generated summary table is [`results/tables/main_table.csv`](results/tables/main_table.csv).
 
-## Limitations
+With natural missingness alone, the observed group fallback-rate gap is 0.222. Customers aged 60 and over have higher fallback rates (about 29–34%, compared with 12–18% for other age bands), largely associated with more `unknown` evidence. This describes this dataset and pipeline, not customers generally.
 
-- The data has a positional (date-ordered) split with strong base-rate drift: positive rate 4.8% (train), 11.1% (validation), 30.8% (test). The realised test selection rate is 38.3%, not the nomin[...]
-- The Bayesian network is a weak predictor (AUROC 0.623; log loss 0.709 is above a constant 50/50 predictor). Logistic regression reaches AP 0.525. This project is about fairness under compute budg[...]
-- Only 7 groups meet the 30-positive support threshold. Smaller groups are reported as exploratory, never dropped.
-- There are no customer IDs, so dependence from repeated customers is uncontrolled and the bootstrap intervals may be too narrow.
-- The data covers only customers who were already contacted, so results do not describe never-contacted people. No causal marketing claims are made.
-- Synthetic masks and simulated networks are labelled **SYNTHETIC / SIMULATED** throughout. They show a mechanism, not facts about customers.
+The exploratory synthetic group-dependent masking experiment is **simulated, not customer data**. In five seeds, the proposed rule selected an age-using fallback in three seeds and performed poorly on the held-out synthetic test set (ΔEOpp 0.684, AP 0.389). This is a caution about the proposed selection rule, not evidence about real customers.
 
-## What is implemented
+## Data, split, and limitations
 
-- **Exact inference from scratch:** variable elimination (min-fill, min-weight, min-degree), clique-tree calibration, operation counters and peak factor size. Verified against brute-force enumerat[...]
-- **Leakage guard** that rejects `duration` and other post-contact columns.
-- **Deterministic operation budgets**; over-budget queries use precomputed fallbacks (global prior, blanket-style, age-conditional).
-- **Fairness evaluation:** ΔEOpp (primary), ΔDP, ΔEOdds, decision flips vs exact, group denominators with exploratory flags.
-- **Baselines and ablations:** logistic regression, gradient-boosted trees, utility-only selection, threshold adjustment, no evidence simplification, generous budgets.
-- **Robustness:** elimination heuristics, network density, discretisation, budgets, masks, decision thresholds (5 seeds throughout).
-- **Statistics:** paired moving-block bootstrap with Holm correction.
-- **Synthetic study:** treewidth × availability-gap grid with a no-group-dependence control.
-- **Interpretability:** elimination traces, induced cliques, evidence-propagation schedule.
-- 93 automated tests.
+- **Dataset:** UCI Bank Marketing, `bank-additional-full.csv` (41,188 rows, 20 input columns plus target `y`; 4,640 positive labels). The raw data is not committed; see [Data](data/README.md).
+- **Decision time:** before a call is placed. Post-contact fields, including `duration`, are excluded by a leakage guard.
+- **Split:** positional 60/20/20 train/validation/test split of the date-ordered release. The resulting positive rates are 4.8%, 11.1%, and 30.8%, respectively, indicating substantial base-rate drift. The test selection rate is 38.3%; the nominal capacity setting should not be read as a guarantee of that realised rate under the evaluated thresholding procedure.
+- **Predictive limits:** the Bayesian network is a weak predictor (AUROC 0.623; log loss 0.709). Logistic regression reaches AP 0.525. The project studies fairness under computational budgets, not the best predictive model.
+- Only seven groups meet the minimum threshold of 30 positives for supported-group reporting. Smaller groups remain in the outputs and are marked exploratory.
+- The dataset has no customer IDs. Repeated-customer dependence is uncontrolled, so bootstrap intervals may be too narrow.
+- The data represents people who were contacted; results do not generalize to people who were never contacted. No causal marketing claims are made.
+- Synthetic masks and simulated networks are always labelled **SYNTHETIC / SIMULATED** and illustrate mechanisms rather than facts about customers.
+
+See the [frozen protocol](docs/protocol.md), [data card](docs/data_card.md), [model card](docs/model_card.md), and [assumptions](docs/assumptions.md) for definitions and additional caveats.
+
+## What is in the project
+
+- Exact Bayesian-network inference implemented from scratch: variable elimination with min-fill, min-weight, and min-degree heuristics; clique-tree calibration; operation counts and peak factor-size tracking. Correctness is checked against alternate inference orders and brute-force enumeration.
+- Leakage checks that reject `duration` and other post-contact fields.
+- Deterministic operation budgets and precomputed fallback options, including global-prior, blanket-style, and age-conditional fallbacks.
+- Fairness and utility metrics: ΔEOpp (primary), ΔDP, ΔEOdds, decision flips relative to exact inference, and group denominators with exploratory-group flags.
+- Baselines and ablations, including logistic regression, gradient-boosted trees, utility-only fallback selection, threshold adjustment, evidence simplification, and larger budgets.
+- Robustness experiments across elimination heuristics, network structures, discretisation, budgets, masking patterns, and decision thresholds.
+- Paired moving-block bootstrap intervals with Holm correction for the predeclared comparisons.
+- Synthetic treewidth × evidence-availability experiments, with a group-independent masking control.
+- Inference traces, induced-clique diagnostics, and evidence-propagation schedules.
+- Automated tests (the repository audit records 93 passing tests in its inspected environment; run the test suite locally to verify your environment).
 
 ## Quick start
 
+Python 3.10 or later is expected; the pinned environment was tested with Python 3.13 on Linux. From a shell:
+
 ```bash
-git clone <your-repo-url>
-cd <repo-folder>
-python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-pytest -q                                             # 93 tests
+git clone https://github.com/ShreeyaKamath/Fairness-Preservation-Under-Computational-Budgets-AFGML.git
+cd Fairness-Preservation-Under-Computational-Budgets-AFGML
+python -m venv .venv
+# macOS/Linux
+source .venv/bin/activate
+# Windows PowerShell: .venv\\Scripts\\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pytest -q
 ```
 
-**Data.** The raw file is not committed. Download `bank-additional-full.csv` from the [UCI Bank Marketing page](https://archive.ics.uci.edu/dataset/222/bank+marketing) (CC BY 4.0) and place it at [...]
+The test suite uses synthetic fixtures and does not require the UCI file. To download the data locally, review [data/README.md](data/README.md), then run:
 
-**Run everything on the real data** (about 20–25 minutes):
+```bash
+python scripts/acquire_data.py
+```
+
+The script downloads and extracts `bank-additional-full.csv` to the ignored path `data/raw/` and prints its SHA-256 checksum. The real-data pipeline checks that the file is present and validates it during preprocessing.
+
+### Run the real-data experiments
+
+After acquiring the dataset, run these commands from the repository root, in order (about 20–25 minutes on the documented environment):
 
 ```bash
 python scripts/run_experiments.py --mode real
@@ -66,31 +82,45 @@ python scripts/make_results.py --out results --mode real
 python scripts/profile_latency.py --mode real --out results
 ```
 
-Or open `notebooks/AFGML_P9_Project.ipynb` and run all cells. It checks the dataset against the published counts and refuses to run on missing or synthetic data.
+The experiment script writes metrics, logs, and run artifacts under `results/`. Evaluation computes bootstrap summaries, and `make_results.py` regenerates figures and tables. Latency is hardware-dependent. For a guided walkthrough, open [`notebooks/AFGML_P9_Project.ipynb`](notebooks/AFGML_P9_Project.ipynb) and run its cells after acquiring the data.
 
-## Repository layout
+### Run a synthetic smoke test
 
-```text
-configs/    frozen settings (data, model, experiments, evaluation)
-src/        inference, data, bn, fallbacks, fairness, metrics, pipeline, profiling, synth, diagnostics
-scripts/    data download, experiments, statistics, figures, latency
-notebooks/  full walkthrough notebook
-results/    metrics, tables, figures, manifest, logs
-tests/      automated tests
-docs/       protocol, requirements matrix, related work
-report/ slides/ demo/
+This checks the pipeline without the UCI dataset; it is **not research evidence**. See [demo/README.md](demo/README.md) for the complete sequence. For example:
+
+```bash
+python scripts/run_experiments.py --mode smoke --quick --out results/demo
+python scripts/evaluate.py --out results/demo --n-boot 200
+python scripts/make_results.py --out results/demo --mode smoke
 ```
 
-## Reproducibility notes
+## Repository map
 
-- Seeds are fixed (0–4). Budgets are operation counts and are deterministic; wall-clock latency is measured separately and is hardware dependent.
-- `results/smoke/` contains a synthetic fixture used only to show file formats. It is **not evidence**.
-- Dataset SHA-256: 2026-11-07 / `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` (41,188 rows x 21 columns, 4,640 yes; matches the published UCI counts; recorded in `results/logs[...]
+```text
+configs/     Frozen data, model, experiment, and evaluation settings
+ data/       Dataset acquisition notes; raw and processed data are kept locally
+ src/        Data preparation, Bayesian network, inference, fallbacks, metrics, fairness, pipeline, profiling, synthetic experiments
+ scripts/    Data acquisition, experiment execution, evaluation, figures/tables, latency profiling, inference verification
+ notebooks/  End-to-end project walkthrough
+ results/    Committed real-data outputs and clearly separated synthetic smoke outputs
+ tests/      Automated tests
+ docs/       Protocol, data/model cards, assumptions, related work, requirements, audit
+ report/     Report source and PDF
+ slides/     Presentation source and PDF/PPTX
+ demo/       Short synthetic demonstration instructions
+```
+
+## Reproducibility
+
+- Seeds are fixed to 0–4 for the relevant experiments. Operation-count budgets are deterministic; elapsed-time measurements depend on hardware.
+- The committed `results/smoke/` outputs are generated from a synthetic fixture and are for file-format/pipeline demonstration only—not evidence.
+- The recorded UCI file has SHA-256 `74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8` (access recorded 2026-11-07; 41,188 rows × 21 columns, 4,640 `yes` labels). See [`results/logs/data_provenance.json`](results/logs/data_provenance.json) and [data/README.md](data/README.md).
+- Configuration and evaluation choices are documented in `configs/` and [docs/protocol.md](docs/protocol.md). Test outcomes must not be used to tune the frozen choices.
 
 ## AI-assistance disclosure
 
-The initial project scaffold and parts of the code and notebook were produced with an AI assistant. The authors reviewed the work and are responsible for the analysis and conclusions. <edit to mat[...]
+An AI assistant contributed to the initial project scaffold and parts of the code and notebook. The authors reviewed the work and are responsible for the analysis and conclusions.
 
-## Data and license
+## Data and code license
 
-Data: Moro, Rita and Cortez, *Bank Marketing*, UCI Machine Learning Repository (CC BY 4.0). Code license: MIT License.
+The dataset is from Moro, Rita, and Cortez, *Bank Marketing*, UCI Machine Learning Repository, dataset 222, licensed under CC BY 4.0. The raw dataset is not included in this repository. Project code is licensed under the [MIT License](LICENSE).
